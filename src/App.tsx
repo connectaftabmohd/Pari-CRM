@@ -50,11 +50,13 @@ export default function App() {
     authenticated: boolean;
     needsSetup: boolean;
     envPasswordActive: boolean;
+    gasConfigured: boolean;
   }>({
     checked: false,
     authenticated: false,
     needsSetup: false,
     envPasswordActive: false,
+    gasConfigured: true,
   });
 
   const navigate = useCallback((nextPath: string) => {
@@ -95,6 +97,7 @@ export default function App() {
           authenticated: status.authenticated,
           needsSetup: status.needsSetup,
           envPasswordActive: status.envPasswordActive,
+          gasConfigured: status.gasConfigured ?? true,
         });
       })
       .catch(() => {
@@ -118,6 +121,7 @@ export default function App() {
           <AdminAuthGate
             needsSetup={authStatus.needsSetup}
             envPasswordActive={authStatus.envPasswordActive}
+            gasConfigured={authStatus.gasConfigured}
             onAuthenticated={(newToken) => {
               setAdminToken(newToken);
               setAuthStatus((prev) => ({

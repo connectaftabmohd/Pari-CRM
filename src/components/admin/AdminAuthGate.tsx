@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, KeyRound, Lock, ShieldCheck } from 'lucide-react';
 import { api } from '../../api';
 
 interface AdminAuthGateProps {
   needsSetup: boolean;
   envPasswordActive: boolean;
+  gasConfigured?: boolean;
   onAuthenticated: (token: string) => void;
   onBackHome: () => void;
 }
@@ -12,6 +13,7 @@ interface AdminAuthGateProps {
 export function AdminAuthGate({
   needsSetup,
   envPasswordActive,
+  gasConfigured = true,
   onAuthenticated,
   onBackHome,
 }: AdminAuthGateProps) {
@@ -19,6 +21,8 @@ export function AdminAuthGate({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const missingNetlifyPassword = !needsSetup && !envPasswordActive;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -79,6 +83,23 @@ export function AdminAuthGate({
             : 'Enter your staff admin password to access customer records, purchase entry, campaigns, and WhatsApp marketing.'}
         </p>
 
+        {(!gasConfigured || missingNetlifyPassword) && (
+          <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-amber-950">
+            <div className="flex items-center gap-2 font-semibold">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+              <span>Netlify Environment Setup Required</span>
+            </div>
+            <p className="mt-1.5">
+              Add these variables in <strong>Netlify → Site configuration → Environment variables</strong>, then click <strong>Trigger deploy → Deploy site</strong>:
+            </p>
+            <ul className="mt-2 list-disc space-y-1 pl-4 font-mono text-[11px]">
+              {!gasConfigured && <li>GAS_WEB_APP_URL (from Apps Script Web App)</li>}
+              {!gasConfigured && <li>GAS_SHARED_SECRET (matching Script Properties)</li>}
+              {missingNetlifyPassword && <li>ADMIN_PASSWORD (your staff CRM login password)</li>}
+            </ul>
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           {error && (
             <div
@@ -131,7 +152,7 @@ export function AdminAuthGate({
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || missingNetlifyPassword}
             className="w-full rounded-lg bg-[#D4007F] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#B8006E] disabled:opacity-60"
           >
             {loading

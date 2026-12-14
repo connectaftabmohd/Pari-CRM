@@ -141,7 +141,7 @@ async function startServer() {
       const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
       const authenticated = Boolean(token && verifyAdminToken(token));
       const state = await getAdminAuthState();
-      res.json({ authenticated, ...state });
+      res.json({ authenticated, gasConfigured: true, ...state });
     } catch (error) {
       res.status(500).json({ error: (error as Error).message });
     }

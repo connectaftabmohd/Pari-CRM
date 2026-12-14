@@ -1,9 +1,26 @@
 import crypto from 'crypto';
 
-const GAS_URL = process.env.GAS_WEB_APP_URL || '';
-const GAS_SECRET = process.env.GAS_SHARED_SECRET || '';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-const SESSION_SECRET = process.env.SESSION_SECRET || GAS_SECRET || 'pari-default-session';
+const EPHEMERAL_FALLBACK = crypto.randomBytes(32).toString('hex');
+
+function getConfig() {
+  const gasUrl = (process.env.GAS_WEB_APP_URL || '').trim();
+  const gasSecret = (process.env.GAS_SHARED_SECRET || '').trim();
+  const adminPassword = (process.env.ADMIN_PASSWORD || '').trim();
+  const sessionSecret =
+    (process.env.SESSION_SECRET || '').trim() ||
+    gasSecret ||
+    adminPassword ||
+    EPHEMERAL_FALLBACK;
+
+  return {
+    gasUrl,
+    gasSecret,
+    adminPassword,
+    sessionSecret,
+    gasConfigured: Boolean(gasUrl && gasSecret),
+    adminPasswordConfigured: Boolean(adminPassword),
+  };
+}
 
 function json(statusCode, data) {
   return {
@@ -13,91 +30,184 @@ function json(statusCode, data) {
   };
 }
 
-function issueToken() {
+function getSigningKey(sessionSecret) {
+  return crypto.createHash('sha256').update(sessionSecret).digest();
+}
+
+function verifySecretEqual(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a || '')).digest();
+  const hb = crypto.createHash('sha256').update(String(b || '')).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+function issueToken(sessionSecret) {
   const exp = Date.now() + 12 * 60 * 60 * 1000;
   const payload = Buffer.from(JSON.stringify({ role: 'admin', exp })).toString('base64url');
   const sig = crypto
-    .createHmac('sha256', crypto.createHash('sha256').update(SESSION_SECRET).digest())
+    .createHmac('sha256', getSigningKey(sessionSecret))
     .update(payload)
     .digest('base64url');
   return { token: `${payload}.${sig}`, expiresAt: new Date(exp).toISOString() };
 }
 
-function verifyToken(authHeader = '') {
+function verifyToken(headers, sessionSecret) {
+  const authHeader = headers?.authorization || headers?.Authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   if (!token.includes('.')) return false;
   const [payload, sig] = token.split('.');
+  if (!payload || !sig) return false;
   const expected = crypto
-    .createHmac('sha256', crypto.createHash('sha256').update(SESSION_SECRET).digest())
+    .createHmac('sha256', getSigningKey(sessionSecret))
     .update(payload)
     .digest('base64url');
-  if (sig !== expected) return false;
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return false;
+  }
   try {
     const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    return decoded.role === 'admin' && decoded.exp > Date.now();
+    return decoded.role === 'admin' && typeof decoded.exp === 'number' && decoded.exp > Date.now();
   } catch {
     return false;
   }
 }
 
-async function forwardGas(action, payload = {}) {
-  if (!GAS_URL || !GAS_SECRET) {
-    throw new Error('GAS_WEB_APP_URL and GAS_SHARED_SECRET must be set in Netlify environment variables.');
+function parseBody(event) {
+  if (!event.body) return {};
+  const raw = event.isBase64Encoded
+    ? Buffer.from(event.body, 'base64').toString('utf8')
+    : event.body;
+  return raw ? JSON.parse(raw) : {};
+}
+
+function escapeCsvCell(value) {
+  let str = String(value ?? '');
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
   }
-  const parsed = new URL(GAS_URL);
-  if (parsed.protocol !== 'https:' || (parsed.hostname !== 'script.google.com' && parsed.hostname !== 'script.googleusercontent.com')) {
-    throw new Error('Invalid GAS_WEB_APP_URL host.');
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+async function forwardGas(action, payload = {}) {
+  const { gasUrl, gasSecret, gasConfigured } = getConfig();
+  if (!gasConfigured) {
+    const err = new Error(
+      'Database connection pending: set GAS_WEB_APP_URL and GAS_SHARED_SECRET in Netlify Site Configuration -> Environment variables, then trigger a new deploy.',
+    );
+    err.statusCode = 503;
+    throw err;
+  }
+  const parsed = new URL(gasUrl);
+  if (
+    parsed.protocol !== 'https:' ||
+    (parsed.hostname !== 'script.google.com' && parsed.hostname !== 'script.googleusercontent.com')
+  ) {
+    throw new Error('GAS_WEB_APP_URL must be an HTTPS script.google.com Web App URL.');
   }
   const resp = await fetch(parsed.toString(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, secret: GAS_SECRET, payload }),
+    body: JSON.stringify({ action, secret: gasSecret, payload }),
     redirect: 'follow',
   });
-  return await resp.json();
+  const text = await resp.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(
+      'Google Apps Script did not return valid JSON. Verify your Web App deployment access is set to "Anyone" and GAS_WEB_APP_URL ends with /exec.',
+    );
+  }
 }
 
 export async function handler(event) {
-  const subPath = event.path.replace(/^\/\.netlify\/functions\/api/, '').replace(/^\/api/, '') || '/';
-  const body = event.body ? JSON.parse(event.body) : {};
+  const subPath =
+    (event.path || '')
+      .replace(/^\/\.netlify\/functions\/api/, '')
+      .replace(/^\/api/, '') || '/';
+  const cfg = getConfig();
 
   try {
-    if (subPath === '/public/config' && event.httpMethod === 'GET') {
-      const res = await forwardGas('publicConfig');
-      return res.ok ? json(200, res.data) : json(400, { error: res.error });
+    const body = parseBody(event);
+
+    if (subPath === '/health' && event.httpMethod === 'GET') {
+      return json(200, {
+        ok: true,
+        service: 'pari-collection-crm',
+        gasBridge: cfg.gasConfigured,
+        adminPasswordConfigured: cfg.adminPasswordConfigured,
+      });
     }
+
+    if (subPath === '/public/config' && event.httpMethod === 'GET') {
+      if (!cfg.gasConfigured) {
+        return json(200, {
+          shopName: 'PARI COLLECTION',
+          location: 'Khairabad, Sitapur, Uttar Pradesh',
+          whatsappNumber: '',
+          activeCampaignName: 'Pari Festive Welcome Scratch',
+          publicBaseUrl: '',
+          gasConfigured: false,
+          adminPasswordConfigured: cfg.adminPasswordConfigured,
+        });
+      }
+      const res = await forwardGas('publicConfig');
+      return res.ok
+        ? json(200, {
+            ...res.data,
+            gasConfigured: true,
+            adminPasswordConfigured: cfg.adminPasswordConfigured,
+          })
+        : json(400, { error: res.error });
+    }
+
     if (subPath === '/register' && event.httpMethod === 'POST') {
       const res = await forwardGas('registerCustomer', body);
       return res.ok ? json(200, res.data) : json(400, { error: res.error });
     }
-    if (subPath.startsWith('/coupon/') && event.httpMethod === 'GET') {
-      const code = subPath.split('/')[2];
-      const res = await forwardGas('getCoupon', { couponCode: code });
-      return res.ok ? json(200, res.data) : json(404, { error: res.error });
-    }
+
     if (subPath.startsWith('/coupon/') && subPath.endsWith('/reveal') && event.httpMethod === 'POST') {
       const code = subPath.split('/')[2];
       const res = await forwardGas('revealCoupon', { couponCode: code });
       return res.ok ? json(200, res.data) : json(400, { error: res.error });
     }
+
+    if (subPath.startsWith('/coupon/') && event.httpMethod === 'GET') {
+      const code = subPath.split('/')[2];
+      const res = await forwardGas('getCoupon', { couponCode: code });
+      return res.ok ? json(200, res.data) : json(404, { error: res.error });
+    }
+
     if (subPath === '/admin/auth/status') {
       return json(200, {
-        authenticated: verifyToken(event.headers.authorization),
+        authenticated: verifyToken(event.headers, cfg.sessionSecret),
         needsSetup: false,
-        envPasswordActive: true,
+        envPasswordActive: cfg.adminPasswordConfigured,
+        gasConfigured: cfg.gasConfigured,
       });
     }
+
     if (subPath === '/admin/auth/login' && event.httpMethod === 'POST') {
-      if (!ADMIN_PASSWORD || body.password !== ADMIN_PASSWORD) {
+      if (!cfg.adminPasswordConfigured) {
+        return json(400, {
+          error:
+            'ADMIN_PASSWORD is not set in Netlify Environment Variables. Add ADMIN_PASSWORD in Netlify Site Configuration and redeploy.',
+        });
+      }
+      if (!verifySecretEqual(body.password, cfg.adminPassword)) {
         return json(401, { error: 'Invalid admin password.' });
       }
-      return json(200, issueToken());
+      return json(200, issueToken(cfg.sessionSecret));
     }
 
     // Protected Admin Endpoints
     if (subPath.startsWith('/admin/')) {
-      if (!verifyToken(event.headers.authorization)) {
-        return json(401, { error: 'Unauthorized.' });
+      if (!verifyToken(event.headers, cfg.sessionSecret)) {
+        return json(401, { error: 'Unauthorized. Please sign in as Admin.' });
       }
       if (subPath === '/admin/overview') {
         const res = await forwardGas('adminOverview');
@@ -133,10 +243,38 @@ export async function handler(event) {
         const res = await forwardGas('updateSettings', body);
         return res.ok ? json(200, res.data) : json(400, { error: res.error });
       }
+      if (subPath === '/admin/export/customers.csv') {
+        const res = await forwardGas('adminOverview');
+        if (!res.ok || !res.data) {
+          return json(500, { error: res.error || 'Could not export customers.' });
+        }
+        const headers = [
+          'CustomerID', 'Name', 'Phone', 'City', 'Birthday', 'Gender',
+          'RegistrationDate', 'TotalPurchases', 'TotalPurchaseAmount',
+          'LastPurchaseDate', 'CustomerCategory', 'MarketingConsent', 'Status',
+        ];
+        const rows = (res.data.customers || []).map((c) =>
+          [
+            c.customerId, c.name, c.phone, c.city, c.birthday, c.gender,
+            c.registrationDate, c.totalPurchases, c.totalPurchaseAmount,
+            c.lastPurchaseDate, c.category, c.marketingConsent ? 'Yes' : 'No', c.status,
+          ]
+            .map(escapeCsvCell)
+            .join(','),
+        );
+        return {
+          statusCode: 200,
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="pari-collection-customers-${new Date().toISOString().slice(0, 10)}.csv"`,
+          },
+          body: [headers.join(','), ...rows].join('\r\n'),
+        };
+      }
     }
 
     return json(404, { error: 'Endpoint not found.' });
   } catch (err) {
-    return json(500, { error: err.message || 'Server error.' });
+    return json(err.statusCode || 500, { error: err.message || 'Server error.' });
   }
 }

@@ -54,6 +54,12 @@ export async function callGasAction<T = unknown>(
     throw new Error(`Google Apps Script returned HTTP ${response.status}`);
   }
 
-  const json = (await response.json()) as GasResponse<T>;
-  return json;
+  const rawText = await response.text();
+  try {
+    return JSON.parse(rawText) as GasResponse<T>;
+  } catch {
+    throw new Error(
+      'Google Apps Script returned HTML instead of JSON. Ensure the Web App is deployed with "Who has access: Anyone" and GAS_WEB_APP_URL ends in /exec.',
+    );
+  }
 }

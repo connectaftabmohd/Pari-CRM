@@ -33,6 +33,8 @@ export const api = {
       whatsappNumber: string;
       activeCampaignName: string;
       publicBaseUrl: string;
+      gasConfigured?: boolean;
+      adminPasswordConfigured?: boolean;
     }>('/api/public/config'),
 
   registerCustomer: (payload: {
@@ -62,6 +64,7 @@ export const api = {
       authenticated: boolean;
       needsSetup: boolean;
       envPasswordActive: boolean;
+      gasConfigured?: boolean;
     }>('/api/admin/auth/status', {}, token),
 
   setupAdminPassword: (password: string) =>
