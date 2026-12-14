@@ -1,0 +1,6 @@
+{
+  "name": "Pari Collection — Boutique CRM & Rewards",
+  "description": "Customer club QR registration, unique customer IDs, interactive scratch card rewards, purchase ledger, and WhatsApp marketing CRM for Pari Collection, Khairabad, Sitapur.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
