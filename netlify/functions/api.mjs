@@ -2,15 +2,21 @@ import crypto from 'crypto';
 
 const EPHEMERAL_FALLBACK = crypto.randomBytes(32).toString('hex');
 
+function readEnv(name) {
+  const fromProcess = typeof process !== 'undefined' && process.env ? process.env[name] : '';
+  const fromNetlify =
+    typeof globalThis !== 'undefined' && globalThis.Netlify?.env?.get
+      ? globalThis.Netlify.env.get(name)
+      : '';
+  return String(fromProcess || fromNetlify || '').trim();
+}
+
 function getConfig() {
-  const gasUrl = (process.env.GAS_WEB_APP_URL || '').trim();
-  const gasSecret = (process.env.GAS_SHARED_SECRET || '').trim();
-  const adminPassword = (process.env.ADMIN_PASSWORD || '').trim();
+  const gasUrl = readEnv('GAS_WEB_APP_URL');
+  const gasSecret = readEnv('GAS_SHARED_SECRET');
+  const adminPassword = readEnv('ADMIN_PASSWORD');
   const sessionSecret =
-    (process.env.SESSION_SECRET || '').trim() ||
-    gasSecret ||
-    adminPassword ||
-    EPHEMERAL_FALLBACK;
+    readEnv('SESSION_SECRET') || gasSecret || adminPassword || EPHEMERAL_FALLBACK;
 
   return {
     gasUrl,
@@ -95,8 +101,11 @@ function escapeCsvCell(value) {
 async function forwardGas(action, payload = {}) {
   const { gasUrl, gasSecret, gasConfigured } = getConfig();
   if (!gasConfigured) {
+    const missing = [];
+    if (!gasUrl) missing.push('GAS_WEB_APP_URL');
+    if (!gasSecret) missing.push('GAS_SHARED_SECRET');
     const err = new Error(
-      'Database connection pending: set GAS_WEB_APP_URL and GAS_SHARED_SECRET in Netlify Site Configuration -> Environment variables, then trigger a new deploy.',
+      `Missing in Netlify Environment variables: ${missing.join(', ')}. Add them in Site configuration -> Environment variables, then click Deploys -> Trigger deploy -> Deploy site.`,
     );
     err.statusCode = 503;
     throw err;
