@@ -17,11 +17,40 @@ async function requestJson<T>(url: string, options: RequestInit = {}, token?: st
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(url, { ...options, headers });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+
+  let res: Response;
+  try {
+    res = await fetch(url, { ...options, headers });
+  } catch {
+    throw new Error(
+      'Unable to reach the CRM backend server. Please check your connection or verify the Netlify Function is deployed.',
+    );
   }
+
+  const rawText = await res.text().catch(() => '');
+  let data: unknown = null;
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!res.ok) {
+    const errMsg =
+      data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string'
+        ? (data as { error: string }).error
+        : `Request failed (HTTP ${res.status})`;
+    throw new Error(errMsg);
+  }
+
+  if (data === null) {
+    throw new Error(
+      'Backend returned an unexpected non-JSON response. Please verify Netlify Functions and /api/* redirects are deployed.',
+    );
+  }
+
   return data as T;
 }
 
@@ -64,6 +93,7 @@ export const api = {
       authenticated: boolean;
       needsSetup: boolean;
       envPasswordActive: boolean;
+      adminPasswordConfigured?: boolean;
       gasConfigured?: boolean;
     }>('/api/admin/auth/status', {}, token),
 

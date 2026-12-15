@@ -50,13 +50,17 @@ export default function App() {
     authenticated: boolean;
     needsSetup: boolean;
     envPasswordActive: boolean;
+    adminPasswordConfigured: boolean;
     gasConfigured: boolean;
+    statusError: string;
   }>({
     checked: false,
     authenticated: false,
     needsSetup: false,
     envPasswordActive: false,
+    adminPasswordConfigured: true,
     gasConfigured: true,
+    statusError: '',
   });
 
   const navigate = useCallback((nextPath: string) => {
@@ -97,11 +101,19 @@ export default function App() {
           authenticated: status.authenticated,
           needsSetup: status.needsSetup,
           envPasswordActive: status.envPasswordActive,
+          adminPasswordConfigured:
+            status.adminPasswordConfigured ?? (status.envPasswordActive || !status.needsSetup),
           gasConfigured: status.gasConfigured ?? true,
+          statusError: '',
         });
       })
-      .catch(() => {
-        setAuthStatus((prev) => ({ ...prev, checked: true, authenticated: false }));
+      .catch((err: unknown) => {
+        setAuthStatus((prev) => ({
+          ...prev,
+          checked: true,
+          authenticated: false,
+          statusError: (err as Error)?.message || 'Unable to verify admin backend status.',
+        }));
       });
   }, [route.view, adminToken]);
 
@@ -121,13 +133,16 @@ export default function App() {
           <AdminAuthGate
             needsSetup={authStatus.needsSetup}
             envPasswordActive={authStatus.envPasswordActive}
+            adminPasswordConfigured={authStatus.adminPasswordConfigured}
             gasConfigured={authStatus.gasConfigured}
+            initialError={authStatus.statusError}
             onAuthenticated={(newToken) => {
               setAdminToken(newToken);
               setAuthStatus((prev) => ({
                 ...prev,
                 authenticated: true,
                 needsSetup: false,
+                statusError: '',
               }));
             }}
             onBackHome={() => navigate('/')}

@@ -337,15 +337,22 @@ export function verifyAdminToken(token: string): boolean {
 export async function getAdminAuthState(): Promise<{
   needsSetup: boolean;
   envPasswordActive: boolean;
+  adminPasswordConfigured: boolean;
 }> {
   const envPass = process.env.ADMIN_PASSWORD?.trim();
   if (envPass) {
-    return { needsSetup: false, envPasswordActive: true };
+    return {
+      needsSetup: false,
+      envPasswordActive: true,
+      adminPasswordConfigured: true,
+    };
   }
   const db = readDb();
+  const hasDbHash = Boolean(db.settings.adminPasswordHash);
   return {
-    needsSetup: !db.settings.adminPasswordHash,
+    needsSetup: !hasDbHash,
     envPasswordActive: false,
+    adminPasswordConfigured: hasDbHash,
   };
 }
 
@@ -373,6 +380,9 @@ export async function setupAdminPassword(password: string): Promise<{ token: str
 export async function loginAdmin(password: string): Promise<{ token: string; expiresAt: string }> {
   return withLock(() => {
     const candidate = String(password || '');
+    if (!candidate.trim()) {
+      throw new Error('Please enter your admin password.');
+    }
     const envPass = process.env.ADMIN_PASSWORD?.trim();
     const db = readDb();
 

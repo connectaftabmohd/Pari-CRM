@@ -84,7 +84,14 @@ function parseBody(event) {
   const raw = event.isBase64Encoded
     ? Buffer.from(event.body, 'base64').toString('utf8')
     : event.body;
-  return raw ? JSON.parse(raw) : {};
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const err = new Error('Invalid JSON request body.');
+    err.statusCode = 400;
+    throw err;
+  }
 }
 
 function escapeCsvCell(value) {
@@ -139,16 +146,18 @@ async function forwardGas(action, payload = {}) {
 }
 
 export async function handler(event) {
+  const method = (event.httpMethod || 'GET').toUpperCase();
   const subPath =
     (event.path || '')
       .replace(/^\/\.netlify\/functions\/api/, '')
-      .replace(/^\/api/, '') || '/';
+      .replace(/^\/api/, '')
+      .replace(/\/+$/, '') || '/';
   const cfg = getConfig();
 
   try {
     const body = parseBody(event);
 
-    if (subPath === '/health' && event.httpMethod === 'GET') {
+    if (subPath === '/health' && method === 'GET') {
       return json(200, {
         ok: true,
         service: 'pari-collection-crm',
@@ -157,7 +166,7 @@ export async function handler(event) {
       });
     }
 
-    if (subPath === '/public/config' && event.httpMethod === 'GET') {
+    if (subPath === '/public/config' && method === 'GET') {
       if (!cfg.gasConfigured) {
         return json(200, {
           shopName: 'PARI COLLECTION',
@@ -179,18 +188,18 @@ export async function handler(event) {
         : json(400, { error: res.error });
     }
 
-    if (subPath === '/register' && event.httpMethod === 'POST') {
+    if (subPath === '/register' && method === 'POST') {
       const res = await forwardGas('registerCustomer', body);
       return res.ok ? json(200, res.data) : json(400, { error: res.error });
     }
 
-    if (subPath.startsWith('/coupon/') && subPath.endsWith('/reveal') && event.httpMethod === 'POST') {
+    if (subPath.startsWith('/coupon/') && subPath.endsWith('/reveal') && method === 'POST') {
       const code = subPath.split('/')[2];
       const res = await forwardGas('revealCoupon', { couponCode: code });
       return res.ok ? json(200, res.data) : json(400, { error: res.error });
     }
 
-    if (subPath.startsWith('/coupon/') && event.httpMethod === 'GET') {
+    if (subPath.startsWith('/coupon/') && method === 'GET') {
       const code = subPath.split('/')[2];
       const res = await forwardGas('getCoupon', { couponCode: code });
       return res.ok ? json(200, res.data) : json(404, { error: res.error });
@@ -201,16 +210,20 @@ export async function handler(event) {
         authenticated: verifyToken(event.headers, cfg.sessionSecret),
         needsSetup: false,
         envPasswordActive: cfg.adminPasswordConfigured,
+        adminPasswordConfigured: cfg.adminPasswordConfigured,
         gasConfigured: cfg.gasConfigured,
       });
     }
 
-    if (subPath === '/admin/auth/login' && event.httpMethod === 'POST') {
+    if (subPath === '/admin/auth/login' && method === 'POST') {
       if (!cfg.adminPasswordConfigured) {
         return json(400, {
           error:
-            'ADMIN_PASSWORD is not set in Netlify Environment Variables. Add ADMIN_PASSWORD in Netlify Site Configuration and redeploy.',
+            'ADMIN_PASSWORD is not set in Netlify Environment Variables. Add ADMIN_PASSWORD in Netlify Site Configuration and trigger a new deploy.',
         });
+      }
+      if (!body?.password || !String(body.password).trim()) {
+        return json(400, { error: 'Please enter your admin password.' });
       }
       if (!verifySecretEqual(body.password, cfg.adminPassword)) {
         return json(401, { error: 'Invalid admin password.' });
