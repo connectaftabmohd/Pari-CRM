@@ -99,9 +99,20 @@ function setupDatabase() {
 function doPost(e) {
   try {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    var expectedSecret = PropertiesService.getScriptProperties().getProperty('GAS_SHARED_SECRET');
-    if (!expectedSecret || body.secret !== expectedSecret) {
-      return jsonOut({ ok: false, error: 'Unauthorized: invalid GAS_SHARED_SECRET.' });
+    var expectedSecret = String(
+      PropertiesService.getScriptProperties().getProperty('GAS_SHARED_SECRET') || ''
+    ).trim();
+    if (!expectedSecret) {
+      return jsonOut({
+        ok: false,
+        error: 'GAS_SHARED_SECRET is not set in Apps Script Project Settings -> Script Properties.'
+      });
+    }
+    if (String(body.secret || '').trim() !== expectedSecret) {
+      return jsonOut({
+        ok: false,
+        error: 'Unauthorized: GAS_SHARED_SECRET does not match Apps Script Script Properties.'
+      });
     }
 
     var action = body.action;

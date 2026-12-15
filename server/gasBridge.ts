@@ -50,6 +50,11 @@ export async function callGasAction<T = unknown>(
     redirect: 'follow',
   });
 
+  if (response.status === 401 || response.status === 403) {
+    throw new Error(
+      `Google Apps Script returned HTTP ${response.status}. In Apps Script, go to Deploy -> Manage deployments -> Edit, set "Who has access" to "Anyone" (not "Only myself"), and ensure GAS_WEB_APP_URL ends with "/exec".`,
+    );
+  }
   if (!response.ok) {
     throw new Error(`Google Apps Script returned HTTP ${response.status}`);
   }

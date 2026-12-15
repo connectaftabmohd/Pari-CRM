@@ -49,9 +49,17 @@ async function startServer() {
   app.get('/api/public/config', async (_req, res) => {
     try {
       if (isGasConfigured()) {
-        const gasRes = await callGasAction('publicConfig');
-        if (gasRes.ok && gasRes.data) {
-          res.json(gasRes.data);
+        try {
+          const gasRes = await callGasAction('publicConfig');
+          if (gasRes.ok && gasRes.data) {
+            res.json(gasRes.data);
+            return;
+          }
+        } catch (gasErr) {
+          res.json({
+            ...getPublicConfig(),
+            gasSyncError: (gasErr as Error).message,
+          });
           return;
         }
       }

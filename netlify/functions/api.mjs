@@ -114,6 +114,11 @@ async function forwardGas(action, payload = {}) {
     body: JSON.stringify({ action, secret: gasSecret, payload }),
     redirect: 'follow',
   });
+  if (resp.status === 401 || resp.status === 403) {
+    throw new Error(
+      `Google Apps Script returned HTTP ${resp.status}. In Apps Script, go to Deploy -> Manage deployments -> Edit, set "Who has access" to "Anyone" (not "Only myself"), and ensure GAS_WEB_APP_URL ends with "/exec".`,
+    );
+  }
   const text = await resp.text();
   try {
     return JSON.parse(text);
