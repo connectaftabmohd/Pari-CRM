@@ -96,22 +96,39 @@ function setupDatabase() {
   }
 }
 
+function checkSecretStatus() {
+  var val = String(
+    PropertiesService.getScriptProperties().getProperty('GAS_SHARED_SECRET') || ''
+  ).trim();
+  if (!val) {
+    Logger.log('GAS_SHARED_SECRET is MISSING in Script Properties. Add it and click Save script properties.');
+  } else {
+    Logger.log('GAS_SHARED_SECRET is SAVED (length: ' + val.length + ' characters).');
+  }
+}
+
 function doPost(e) {
   try {
     var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var expectedSecret = String(
       PropertiesService.getScriptProperties().getProperty('GAS_SHARED_SECRET') || ''
     ).trim();
+    var receivedSecret = String(body.secret || '').trim();
     if (!expectedSecret) {
       return jsonOut({
         ok: false,
         error: 'GAS_SHARED_SECRET is not set in Apps Script Project Settings -> Script Properties.'
       });
     }
-    if (String(body.secret || '').trim() !== expectedSecret) {
+    if (receivedSecret !== expectedSecret) {
       return jsonOut({
         ok: false,
-        error: 'Unauthorized: GAS_SHARED_SECRET does not match Apps Script Script Properties.'
+        error:
+          'Unauthorized: GAS_SHARED_SECRET mismatch (sent length: ' +
+          receivedSecret.length +
+          ', Apps Script length: ' +
+          expectedSecret.length +
+          ').'
       });
     }
 
