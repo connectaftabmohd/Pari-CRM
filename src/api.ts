@@ -170,6 +170,16 @@ export const api = {
       token,
     ),
 
+  setStorageMode: (token: string, useGoogleSheets: boolean) =>
+    requestJson<ShopSettings>(
+      '/api/admin/storage-mode',
+      {
+        method: 'POST',
+        body: JSON.stringify({ useGoogleSheets }),
+      },
+      token,
+    ),
+
   downloadCustomersCsv: async (token: string) => {
     const res = await fetch('/api/admin/export/customers.csv', {
       headers: { Authorization: `Bearer ${token}` },

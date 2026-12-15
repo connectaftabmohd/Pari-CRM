@@ -10,6 +10,7 @@ import {
   getAdminOverview,
   getPublicConfig,
   getPublicCoupon,
+  isGasModeEnabled,
   issueCampaignCouponForCustomer,
   loginAdmin,
   logWhatsAppMessage,
@@ -43,12 +44,17 @@ async function startServer() {
 
   // --- Health & Public Boutique Routes ---
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'pari-collection-crm', gasBridge: isGasConfigured() });
+    res.json({
+      ok: true,
+      service: 'pari-collection-crm',
+      storageMode: isGasConfigured() && isGasModeEnabled() ? 'google-sheets' : 'built-in',
+      gasBridge: isGasConfigured() && isGasModeEnabled(),
+    });
   });
 
   app.get('/api/public/config', async (_req, res) => {
     try {
-      if (isGasConfigured()) {
+      if (isGasConfigured() && isGasModeEnabled()) {
         try {
           const gasRes = await callGasAction('publicConfig');
           if (gasRes.ok && gasRes.data) {
@@ -73,7 +79,7 @@ async function startServer() {
     try {
       const { name, phone, registrationConsent, marketingConsent, city, birthday, gender } =
         req.body || {};
-      if (isGasConfigured()) {
+      if (isGasConfigured() && isGasModeEnabled()) {
         const gasRes = await callGasAction('registerCustomer', {
           name,
           phone,
@@ -108,7 +114,7 @@ async function startServer() {
   app.get('/api/coupon/:code', async (req, res) => {
     try {
       const code = req.params.code;
-      if (isGasConfigured()) {
+      if (isGasConfigured() && isGasModeEnabled()) {
         const gasRes = await callGasAction('getCoupon', { couponCode: code });
         if (!gasRes.ok) {
           res.status(404).json({ error: gasRes.error || 'Coupon not found.' });
@@ -126,7 +132,7 @@ async function startServer() {
   app.post('/api/coupon/:code/reveal', async (req, res) => {
     try {
       const code = req.params.code;
-      if (isGasConfigured()) {
+      if (isGasConfigured() && isGasModeEnabled()) {
         const gasRes = await callGasAction('revealCoupon', { couponCode: code });
         if (!gasRes.ok) {
           res.status(400).json({ error: gasRes.error || 'Could not reveal coupon.' });
@@ -178,7 +184,7 @@ async function startServer() {
   // --- Protected Admin CRM Routes ---
   app.get('/api/admin/overview', requireAdmin, async (_req, res) => {
     try {
-      if (isGasConfigured()) {
+      if (isGasConfigured() && isGasModeEnabled()) {
         try {
           const gasRes = await callGasAction('adminOverview');
           if (gasRes.ok && gasRes.data) {
@@ -198,9 +204,32 @@ async function startServer() {
     }
   });
 
+  app.post('/api/admin/storage-mode', requireAdmin, async (req, res) => {
+    try {
+      const useGoogleSheets = Boolean(req.body?.useGoogleSheets);
+      if (useGoogleSheets) {
+        if (!isGasConfigured()) {
+          res.status(400).json({
+            error: 'Set GAS_WEB_APP_URL and GAS_SHARED_SECRET in Secrets before enabling Google Sheets.',
+          });
+          return;
+        }
+        const testRes = await callGasAction('publicConfig');
+        if (!testRes.ok) {
+          res.status(400).json({ error: testRes.error || 'Google Apps Script check failed.' });
+          return;
+        }
+      }
+      const settings = await updateSettings({ useGoogleSheets });
+      res.json(settings);
+    } catch (error) {
+      res.status(400).json({ error: (error as Error).message });
+    }
+  });
+
   app.post('/api/admin/purchases', requireAdmin, async (req, res) => {
     try {
-      if (isGasConfigured()) {
+      if (isGasConfigured() && isGasModeEnabled()) {
         const gasRes = await callGasAction('recordPurchase', req.body || {});
         if (!gasRes.ok) {
           res.status(400).json({ error: gasRes.error || 'Could not record purchase.' });
@@ -220,7 +249,7 @@ async function startServer() {
     try {
       const code = req.params.code;
       const payload = { couponCode: code, ...(req.body || {}) };
-      if (isGasConfigured()) {
+      if (isGasConfigured() && isGasModeEnabled()) {
         const gasRes = await callGasAction('redeemCoupon', payload);
         if (!gasRes.ok) {
           res.status(400).json({ error: gasRes.error || 'Could not redeem coupon.' });
@@ -238,7 +267,7 @@ async function startServer() {
 
   app.post('/api/admin/campaigns', requireAdmin, async (req, res) => {
     try {
-      if (isGasConfigured()) {
+      if (isGasConfigured() && isGasModeEnabled()) {
         const gasRes = await callGasAction('saveCampaign', req.body || {});
         if (!gasRes.ok) {
           res.status(400).json({ error: gasRes.error || 'Could not save campaign.' });
@@ -256,7 +285,7 @@ async function startServer() {
 
   app.post('/api/admin/campaigns/issue-coupon', requireAdmin, async (req, res) => {
     try {
-      if (isGasConfigured()) {
+      if (isGasConfigured() && isGasModeEnabled()) {
         const gasRes = await callGasAction('issueCampaignCoupon', req.body || {});
         if (!gasRes.ok) {
           res.status(400).json({ error: gasRes.error || 'Could not issue coupon.' });
@@ -276,7 +305,7 @@ async function startServer() {
     try {
       const customerId = req.params.customerId;
       const { marketingConsent } = req.body || {};
-      if (isGasConfigured()) {
+      if (isGasConfigured() && isGasModeEnabled()) {
         const gasRes = await callGasAction('updateConsent', {
           customerId,
           marketingConsent: Boolean(marketingConsent),
@@ -297,7 +326,7 @@ async function startServer() {
 
   app.post('/api/admin/messages/log', requireAdmin, async (req, res) => {
     try {
-      if (isGasConfigured()) {
+      if (isGasConfigured() && isGasModeEnabled()) {
         const gasRes = await callGasAction('logMessage', req.body || {});
         if (!gasRes.ok) {
           res.status(400).json({ error: gasRes.error || 'Could not log message.' });
@@ -315,7 +344,7 @@ async function startServer() {
 
   app.post('/api/admin/settings', requireAdmin, async (req, res) => {
     try {
-      if (isGasConfigured()) {
+      if (isGasConfigured() && isGasModeEnabled()) {
         const gasRes = await callGasAction('updateSettings', req.body || {});
         if (!gasRes.ok) {
           res.status(400).json({ error: gasRes.error || 'Could not update settings.' });

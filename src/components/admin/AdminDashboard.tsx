@@ -110,6 +110,8 @@ export function AdminDashboard({
   const [shopWhatsapp, setShopWhatsapp] = useState('');
   const [defaultCampaignId, setDefaultCampaignId] = useState('');
   const [settingsMsg, setSettingsMsg] = useState('');
+  const [storageMsg, setStorageMsg] = useState('');
+  const [togglingStorage, setTogglingStorage] = useState(false);
 
   const fetchOverview = useCallback(async () => {
     setLoading(true);
@@ -1421,27 +1423,61 @@ export function AdminDashboard({
                         </form>
                       </section>
 
-                      {/* Google Sheets + Netlify Integration Status */}
+                      {/* Database & Google Sheets Status */}
                       <section className="rounded-xl border border-zinc-200 bg-white p-6">
                         <div className="flex items-center gap-2">
                           <ShieldCheck className="h-4 w-4 text-emerald-600" />
                           <h2 className="text-base font-semibold text-zinc-900">
-                            Google Sheets &amp; Apps Script Architecture
+                            Database Storage Mode
                           </h2>
                         </div>
                         <p className="mt-2 text-xs leading-relaxed text-zinc-600">
-                          Status:{' '}
+                          Active Mode:{' '}
                           <strong className="text-zinc-900">
                             {data.gasBridge.configured
-                              ? 'Connected to Google Apps Script Web App'
-                              : 'Running on Local Atomic Store (Ready for GAS Bridge)'}
+                              ? 'Connected to Google Sheets (Apps Script)'
+                              : 'Built-In Express Database (data/pari-crm-db.json)'}
                           </strong>
                         </p>
+                        {storageMsg && (
+                          <p className="mt-2 text-xs font-medium text-[#D4007F]">{storageMsg}</p>
+                        )}
                         {data.gasBridge.lastSyncError && (
                           <p className="mt-1 text-xs text-red-700">
                             Last sync notice: {data.gasBridge.lastSyncError}
                           </p>
                         )}
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={togglingStorage}
+                            onClick={async () => {
+                              setStorageMsg('');
+                              setTogglingStorage(true);
+                              try {
+                                const nextMode = !data.gasBridge.configured;
+                                await api.setStorageMode(token, nextMode);
+                                await fetchOverview();
+                                setStorageMsg(
+                                  nextMode
+                                    ? 'Switched to Google Sheets Bridge.'
+                                    : 'Switched to Built-In Express Database.',
+                                );
+                              } catch (err) {
+                                setStorageMsg((err as Error).message);
+                              } finally {
+                                setTogglingStorage(false);
+                              }
+                            }}
+                            className="rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-800 hover:border-[#FF0099] hover:text-[#D4007F] disabled:opacity-60"
+                          >
+                            {togglingStorage
+                              ? 'Checking connection...'
+                              : data.gasBridge.configured
+                                ? 'Switch to Built-In Express Database'
+                                : 'Test & Connect Google Sheets Bridge'}
+                          </button>
+                        </div>
                         <div className="mt-4 space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-xs text-zinc-700">
                           <p className="font-semibold text-zinc-900">
                             7-Sheet Database Structure (apps-script/Code.gs):
@@ -1451,13 +1487,9 @@ export function AdminDashboard({
                             AuditLogs
                           </p>
                           <p className="pt-1 text-zinc-600">
-                            To connect live Google Sheets, paste{' '}
-                            <code className="font-mono">apps-script/Code.gs</code> into Google
-                            Apps Script, run <code className="font-mono">setupDatabase()</code>,
-                            and set <code className="font-mono">GAS_WEB_APP_URL</code> +{' '}
-                            <code className="font-mono">GAS_SHARED_SECRET</code> in environment
-                            variables. Full steps are in{' '}
-                            <code className="font-mono">DEPLOYMENT_GUIDE.md</code>.
+                            Everything works immediately using the Built-In Express Database. You
+                            can export customers to CSV anytime or enable Google Sheets later once
+                            your Apps Script Web App is ready.
                           </p>
                         </div>
                       </section>

@@ -103,6 +103,7 @@ export interface ShopSettings {
   whatsappNumber: string;
   defaultCampaignId: string;
   publicBaseUrl: string;
+  useGoogleSheets?: boolean;
 }
 
 export interface PublicRegistrationResult {

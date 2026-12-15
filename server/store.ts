@@ -129,6 +129,7 @@ function createInitialDatabase(): PariDatabase {
       whatsappNumber: normalizeIndianPhoneSafe(process.env.WHATSAPP_SHOP_NUMBER || ''),
       defaultCampaignId: 'CAMP-001',
       publicBaseUrl: process.env.APP_URL?.trim() || '',
+      useGoogleSheets: false,
       adminPasswordHash: '',
     },
   };
@@ -149,6 +150,11 @@ function readDb(): PariDatabase {
   }
   const raw = fs.readFileSync(DB_FILE, 'utf8');
   return JSON.parse(raw) as PariDatabase;
+}
+
+export function isGasModeEnabled(): boolean {
+  const db = readDb();
+  return Boolean(db.settings.useGoogleSheets === true);
 }
 
 function writeDb(db: PariDatabase): void {
@@ -727,7 +733,11 @@ export function getAdminOverview(): AdminOverviewResponse {
     auditLogs: db.auditLogs,
     settings: publicSettings,
     gasBridge: {
-      configured: Boolean(process.env.GAS_WEB_APP_URL?.trim() && process.env.GAS_SHARED_SECRET?.trim()),
+      configured: Boolean(
+        db.settings.useGoogleSheets === true &&
+          process.env.GAS_WEB_APP_URL?.trim() &&
+          process.env.GAS_SHARED_SECRET?.trim(),
+      ),
       lastSyncError: null,
     },
   };
@@ -1061,6 +1071,9 @@ export async function updateSettings(input: Partial<ShopSettings>): Promise<Shop
       } else {
         db.settings.publicBaseUrl = '';
       }
+    }
+    if (input.useGoogleSheets !== undefined) {
+      db.settings.useGoogleSheets = Boolean(input.useGoogleSheets);
     }
     appendAudit(db, 'Admin', 'SETTINGS_UPDATED', 'Updated shop and campaign settings.');
     writeDb(db);
